@@ -38,6 +38,7 @@ from folders import (  # noqa: E402
 )
 import ratelimit  # noqa: E402
 from agents.clock import local_now  # noqa: E402
+from mcp_oauth import delete_user_grants, ensure_oauth_indexes  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -132,6 +133,7 @@ def ensure_indexes():
         ensure_note_indexes()
         ensure_place_indexes()
         ensure_folder_indexes()
+        ensure_oauth_indexes()
     except Exception:
         logging.exception("Creating MongoDB indexes failed")
 
@@ -664,6 +666,8 @@ def delete_account(authorization: Optional[str] = Header(None)):
     user_id = require_user_id(authorization)
     enforce_limit(ACCOUNT_DELETE_LIMIT, user_id, "attempts")
     deleted = delete_user_data(user_id)
+    # connected AI assistants (Claude, ChatGPT...) lose access too
+    delete_user_grants(user_id)
     try:
         firebase_user = delete_firebase_user(user_id)
     except FirebaseDeleteError as e:
