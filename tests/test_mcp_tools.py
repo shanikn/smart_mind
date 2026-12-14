@@ -180,3 +180,14 @@ def test_metadata_issuer_matches_exactly():
 def test_run_helper_is_not_async():
     # the tools run their database work off the event loop
     assert not asyncio.iscoroutinefunction(mcp_tools.list_notes_for)
+
+
+def test_basic_iso_dates_count_as_the_same_day():
+    # the API accepts "YYYYMMDD" too (date.fromisoformat), so compare dates, not strings
+    _note("tools-basic-date", "call the bank", A, category="todo", remind_on_date=day(0).replace("-", ""))
+    _note("tools-bad-date", "broken date", A, category="todo", remind_on_date="someday")
+    result = mcp_tools.due_notes_for(A, days=0)
+    assert "tools-basic-date" in ids(result)
+    assert "tools-bad-date" not in ids(result)
+    basic = next(n for n in result["notes"] if n["id"] == "tools-basic-date")
+    assert basic["date"] == day(0) and basic["overdue"] is False

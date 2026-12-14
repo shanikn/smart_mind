@@ -23,8 +23,8 @@ client = TestClient(main.app, follow_redirects=False)
 @pytest.fixture(autouse=True)
 def signed_in(monkeypatch):
     monkeypatch.setattr(
-        mcp_connect, "get_user_id",
-        lambda authorization: USER if authorization == "Bearer good-token" else None,
+        mcp_connect, "verify_consent_token",
+        lambda id_token: USER if id_token == "good-token" else None,
     )
     yield
     for col in (mcp_oauth.clients_collection, mcp_oauth.requests_collection,
@@ -160,3 +160,27 @@ def test_wrong_pkce_verifier_is_refused():
         "redirect_uri": CLAUDE_CALLBACK, "code_verifier": "x" * 50,
     })
     assert token.status_code == 400
+
+
+# ---- the consent check is stricter than a normal request ----
+
+def test_consent_token_must_not_be_revoked_or_disabled(monkeypatch):
+    import auth
+    from firebase_admin import auth as firebase_auth
+    calls = []
+
+    def fake_verify(token, check_revoked=False):
+        calls.append(check_revoked)
+        if token == "revoked":
+            raise firebase_auth.RevokedIdTokenError("revoked")
+        if token == "disabled":
+            raise firebase_auth.UserDisabledError("disabled")
+        return {"uid": "consent-user"}
+
+    monkeypatch.setattr(auth, "dev_auth_bypass", False)
+    monkeypatch.setattr(auth.auth, "verify_id_token", fake_verify)
+    assert auth.verify_consent_token("fine") == "consent-user"
+    assert auth.verify_consent_token("revoked") is None
+    assert auth.verify_consent_token("disabled") is None
+    assert auth.verify_consent_token("") is None
+    assert calls and all(calls)  # always asked Firebase to check revocation

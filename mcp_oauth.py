@@ -52,6 +52,8 @@ clients_collection = db["oauth_clients"]
 requests_collection = db["oauth_requests"]
 codes_collection = db["oauth_codes"]
 tokens_collection = db["oauth_tokens"]
+# users who deleted their account: never issue or accept their tokens again
+closed_users_collection = db["oauth_closed_users"]
 
 # where an assistant may send the user back after they allow it
 _ALLOWED_REDIRECTS = [
@@ -79,6 +81,10 @@ def _expiry(seconds: int) -> tuple[float, datetime]:
     """(unix time, datetime for the TTL index)."""
     ts = time.time() + seconds
     return ts, datetime.fromtimestamp(ts, timezone.utc)
+
+
+def _closed(user_id: str) -> bool:
+    return closed_users_collection.count_documents({"_id": user_id}, limit=1) > 0
 
 
 def redirect_allowed(uri: str) -> bool:
@@ -126,7 +132,13 @@ def deny_request(request_id: str) -> str:
 
 
 def delete_user_grants(user_id: str) -> int:
-    """Disconnects every assistant of this user (account deletion)."""
+    """Disconnects every assistant of this user (account deletion). The user
+    is marked closed first, so a code exchange or refresh that is already
+    running can't leave a working connection behind (Firebase never reuses
+    a uid)."""
+    closed_users_collection.update_one(
+        {"_id": user_id}, {"$set": {"closed_at": datetime.now(timezone.utc)}}, upsert=True,
+    )
     codes_collection.delete_many({"user_id": user_id})
     return tokens_collection.delete_many({"user_id": user_id}).deleted_count
 
@@ -240,11 +252,13 @@ class MongoOAuthProvider:
 
     def _find(self, token: str, kind: str) -> Optional[dict]:
         doc = tokens_collection.find_one({"_id": _hash(token), "kind": kind})
-        if not doc or doc["expires_at_ts"] < time.time():
+        if not doc or doc["expires_at_ts"] < time.time() or _closed(doc["user_id"]):
             return None
         return doc
 
     def _issue(self, client_id, user_id, scopes, resource, grant_id) -> OAuthToken:
+        if _closed(user_id):
+            raise TokenError(error="invalid_grant", error_description="account deleted")
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         common = {"client_id": client_id, "user_id": user_id, "scopes": scopes,
                   "resource": resource, "grant_id": grant_id}

@@ -11,7 +11,7 @@ The *_for(user_id, ...) functions do the work and are tested directly.
 """
 import re
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Literal, Optional
 
 import anyio
@@ -56,6 +56,15 @@ def _place_names(user_id: str) -> dict:
     return names
 
 
+def _day(value) -> Optional[str]:
+    """A stored reminder date as YYYY-MM-DD (the API also accepts other ISO
+    forms such as YYYYMMDD), or None if it isn't a date."""
+    try:
+        return date.fromisoformat(value).isoformat() if value else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _describe(doc: dict, places: dict, today: Optional[str] = None) -> dict:
     contexts = doc.get("contexts") or []
     if doc.get("remind_time_explicit") and doc.get("remind_at_hour") is not None:
@@ -68,7 +77,7 @@ def _describe(doc: dict, places: dict, today: Optional[str] = None) -> dict:
         "text": doc["content"],
         "kind": KINDS.get(doc.get("category"), doc.get("category")),
         "folder": doc.get("list_name") or "General",
-        "date": doc.get("remind_on_date"),
+        "date": _day(doc.get("remind_on_date")),
         "time": time,
         "place": places.get(place_id),
         "created": doc["created_at"].date().isoformat() if doc.get("created_at") else None,
@@ -103,7 +112,7 @@ def list_notes_for(user_id: str, folder: Optional[str] = None, kind: Optional[st
 def due_notes_for(user_id: str, days: int = 0) -> dict:
     today = local_now().date()
     last = (today + timedelta(days=max(0, min(int(days), 366)))).isoformat()
-    docs = [d for d in get_all_notes(user_id=user_id) if d.get("remind_on_date") and d["remind_on_date"] <= last]
+    docs = [d for d in get_all_notes(user_id=user_id) if (_day(d.get("remind_on_date")) or "9999") <= last]
     places = _place_names(user_id)
     notes = [_describe(d, places, today.isoformat()) for d in docs]
     notes.sort(key=lambda n: (n["date"], n["time"] or "99:99"))

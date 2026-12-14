@@ -28,7 +28,8 @@ def run(coro):
 def clean():
     yield
     for col in (mcp_oauth.clients_collection, mcp_oauth.requests_collection,
-                mcp_oauth.codes_collection, mcp_oauth.tokens_collection):
+                mcp_oauth.codes_collection, mcp_oauth.tokens_collection,
+                mcp_oauth.closed_users_collection):
         col.delete_many({})
 
 
@@ -226,3 +227,19 @@ def test_deleting_the_account_disconnects_assistants(provider, monkeypatch):
     response = TestClient(main.app).delete("/account", headers={"Authorization": "Bearer x"})
     assert response.status_code == 200
     assert run(provider.load_access_token(tokens.access_token)) is None
+
+
+def test_no_tokens_after_the_account_is_deleted(provider):
+    # a code exchange or refresh that was already running when the account was
+    # deleted must not leave a working connection behind
+    client, _ = _signed_in_tokens(provider, USER)
+    mcp_oauth.delete_user_grants(USER)
+    with pytest.raises(TokenError):
+        provider._issue(client.client_id, USER, ["notes:read"], RESOURCE, grant_id="late")
+    # and tokens that slipped in anyway are refused
+    late = mcp_oauth.MongoOAuthProvider.__new__(mcp_oauth.MongoOAuthProvider)
+    mcp_oauth.closed_users_collection.delete_one({"_id": USER})
+    tokens = late._issue(client.client_id, USER, ["notes:read"], RESOURCE, grant_id="late")
+    mcp_oauth.closed_users_collection.insert_one({"_id": USER})
+    assert run(provider.load_access_token(tokens.access_token)) is None
+    assert run(provider.load_refresh_token(client, tokens.refresh_token)) is None

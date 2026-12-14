@@ -25,7 +25,7 @@ from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOption
 
 import mcp_oauth
 import ratelimit
-from auth import get_user_id
+from auth import verify_consent_token
 from firebase_web_config import FIREBASE_WEB_CONFIG
 
 REGISTRATION = ClientRegistrationOptions(
@@ -104,7 +104,8 @@ def connect_page(request: str = Query(..., max_length=100)):
 
 @router.post("/connect/approve", include_in_schema=False)
 def approve(body: ApproveRequest):
-    user_id = get_user_id("Bearer " + body.id_token)
+    # checked before the request is used up, so a failed sign-in can retry
+    user_id = verify_consent_token(body.id_token)
     if user_id is None:
         raise HTTPException(status_code=401, detail="Please sign in again")
     if ratelimit.enabled() and CONNECT_LIMIT.blocked(user_id):

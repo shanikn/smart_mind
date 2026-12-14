@@ -57,6 +57,22 @@ def get_user_id(authorization_header: Optional[str]) -> Optional[str]:
         return None
 
 
+def verify_consent_token(id_token: str) -> Optional[str]:
+    """Like get_user_id, but for allowing an AI assistant (mcp_connect.py):
+    the grant outlives the ID token, so Firebase also checks that the
+    sign-in wasn't revoked and the user isn't disabled. Returns the uid or
+    None."""
+    if dev_auth_bypass:
+        return dev_auth_user_id
+    if not id_token:
+        return None
+    try:
+        return auth.verify_id_token(id_token, check_revoked=True)["uid"]
+    except Exception as e:
+        logger.debug("Consent token verification failed: %s", type(e).__name__)
+        return None
+
+
 class FirebaseDeleteError(Exception):
     """Deleting the Firebase user failed (network, permissions...)."""
 
