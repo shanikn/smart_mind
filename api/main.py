@@ -39,6 +39,7 @@ from folders import (  # noqa: E402
 import ratelimit  # noqa: E402
 from agents.clock import local_now  # noqa: E402
 from mcp_oauth import delete_user_grants, ensure_oauth_indexes  # noqa: E402
+import mcp_connect  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -109,6 +110,11 @@ class AccessLogWithoutQuery(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogWithoutQuery())
+
+# connecting an AI assistant (Claude, ChatGPT...) to the user's notes:
+# OAuth routes (/authorize, /token, /register...) and the /connect page
+app.router.routes.extend(mcp_connect.oauth_routes())
+app.include_router(mcp_connect.router)
 
 
 def cors_origins() -> list[str]:
