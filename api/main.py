@@ -38,6 +38,10 @@ from folders import (  # noqa: E402
 )
 import ratelimit  # noqa: E402
 from agents.clock import local_now  # noqa: E402
+from mcp_oauth import delete_user_grants, ensure_oauth_indexes  # noqa: E402
+import mcp_connect  # noqa: E402
+import mcp_tools  # noqa: E402
+from contextlib import asynccontextmanager  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -93,7 +97,15 @@ class NoteUpdate(BaseModel):
     place_trigger: Optional[Union[PlaceTrigger, Literal[""]]] = None
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app):
+    startup()
+    # the AI-assistant connector (/mcp) runs for as long as the server does
+    async with mcp_tools.running():
+        yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 class AccessLogWithoutQuery(logging.Filter):
@@ -108,6 +120,13 @@ class AccessLogWithoutQuery(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(AccessLogWithoutQuery())
+
+# connecting an AI assistant (Claude, ChatGPT...) to the user's notes:
+# OAuth routes (/authorize, /token, /register...) and the /connect page
+app.router.routes.extend(mcp_connect.oauth_routes())
+app.include_router(mcp_connect.router)
+# and /mcp itself, where the assistant reads the notes
+app.router.routes.extend(mcp_tools.mcp_routes())
 
 
 def cors_origins() -> list[str]:
@@ -132,6 +151,7 @@ def ensure_indexes():
         ensure_note_indexes()
         ensure_place_indexes()
         ensure_folder_indexes()
+        ensure_oauth_indexes()
     except Exception:
         logging.exception("Creating MongoDB indexes failed")
 
@@ -154,7 +174,6 @@ def _startup_work(reingest: bool):
         logging.exception("Startup vector sync failed")
 
 
-@app.on_event("startup")
 def startup():
     """Indexes first (quick), then the vector sync in the background, so the
     server answers requests right away. Until the sync finishes, semantic
@@ -664,6 +683,8 @@ def delete_account(authorization: Optional[str] = Header(None)):
     user_id = require_user_id(authorization)
     enforce_limit(ACCOUNT_DELETE_LIMIT, user_id, "attempts")
     deleted = delete_user_data(user_id)
+    # connected AI assistants (Claude, ChatGPT...) lose access too
+    delete_user_grants(user_id)
     try:
         firebase_user = delete_firebase_user(user_id)
     except FirebaseDeleteError as e:

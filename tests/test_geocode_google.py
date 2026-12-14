@@ -208,7 +208,10 @@ def test_key_is_not_in_the_repository():
     tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True).stdout.split()
     # Firebase's client config holds the Firebase *client* key, which is public
     # by design (it ships inside the app); the server's Maps key must not be anywhere
-    firebase_client_config = {"mobile/google-services.json", "mobile/src/config/firebase.ts"}
+    # (firebase_web_config.py: the same client config, for the /connect sign-in page)
+    firebase_client_config = {
+        "mobile/google-services.json", "mobile/src/config/firebase.ts", "firebase_web_config.py",
+    }
     # a Google API key: "AIza" and 35 more characters (built here so this file doesn't match itself)
     key_shape = re.compile("AI" + "za" + "[0-9A-Za-z_-]{35}")
     for name in tracked:
