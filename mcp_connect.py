@@ -26,6 +26,7 @@ from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOption
 import mcp_oauth
 import ratelimit
 from auth import get_user_id
+from firebase_web_config import FIREBASE_WEB_CONFIG
 
 REGISTRATION = ClientRegistrationOptions(
     enabled=True, valid_scopes=[mcp_oauth.SCOPE], default_scopes=[mcp_oauth.SCOPE],
@@ -35,13 +36,8 @@ METADATA_PATH = "/.well-known/oauth-authorization-server"
 
 CONNECT_LIMIT = ratelimit.limiter("connect", [(10, 60)])
 
-# the same public Firebase web config as mobile/src/config/firebase.ts
-FIREBASE_CONFIG = {
-    "apiKey": "AIzaSyDgrgIoFNp9N2jd7lJsg3i1xgaZoGCM6SE",
-    "authDomain": "focusedcontext.firebaseapp.com",
-    "projectId": "focusedcontext",
-    "appId": "1:161204310551:web:526ce4ef48376749e5c252",
-}
+# the same public Firebase client config as the app
+FIREBASE_CONFIG = FIREBASE_WEB_CONFIG
 FIREBASE_SDK = "https://www.gstatic.com/firebasejs/12.10.0"
 
 PAGE_HEADERS = {
@@ -65,7 +61,9 @@ def oauth_routes() -> list[Route]:
         )
         if r.path != METADATA_PATH
     ]
-    metadata = build_metadata(issuer, None, REGISTRATION, REVOCATION)
+    # the plain string keeps the issuer exactly BASE_URL (AnyHttpUrl would add
+    # a "/"); clients compare it with authorization_servers and with `iss`
+    metadata = build_metadata(mcp_oauth.BASE_URL, None, REGISTRATION, REVOCATION)
     metadata.token_endpoint_auth_methods_supported = ["none", "client_secret_post", "client_secret_basic"]
     metadata.authorization_response_iss_parameter_supported = True
     routes.insert(0, Route(
